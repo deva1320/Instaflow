@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.cache/
+.vite/
+.env
+.env.local
+.env.*.local
+!.env.example
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+BACKENED/uploads/*
+!BACKENED/uploads/.gitkeep

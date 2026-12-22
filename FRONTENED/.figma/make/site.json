@@ -1,0 +1,11 @@
+{
+  "title": "Kreactive Konect — Creator Follow-Gate Automation",
+  "description": "Automate Instagram follow-gated DMs to deliver links, videos, and PDFs. Track campaigns, follower conversions, and leads in one creator-focused dashboard.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

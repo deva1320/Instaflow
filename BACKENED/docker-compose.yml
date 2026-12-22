@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: instaflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-instaflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-instaflow_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-instaflow}
+    ports:
+      - "${POSTGRES_PORT:-5439}:5432"
+    volumes:
+      - instaflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-instaflow} -d ${POSTGRES_DB:-instaflow}" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: instaflow-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - instaflow_redisdata:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  instaflow_pgdata:
+  instaflow_redisdata:
+

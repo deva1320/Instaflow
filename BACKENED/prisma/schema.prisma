@@ -1,0 +1,229 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  AGENT
+}
+
+enum AssetType {
+  URL
+  PDF
+  VIDEO
+  IMAGE
+}
+
+enum LeadSource {
+  DM
+  COMMENT
+  STORY
+}
+
+enum MessageDirection {
+  INCOMING
+  OUTGOING
+}
+
+enum MessageStatus {
+  RECEIVED
+  QUEUED
+  SENT
+  FAILED
+  SKIPPED_DUPLICATE
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users             User[]
+  instagramAccounts InstagramAccount[]
+  assets            Asset[]
+  campaigns         Campaign[]
+  leads             Lead[]
+  messageLogs       MessageLog[]
+  dailyAnalytics    DailyAnalytics[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         UserRole @default(OWNER)
+  createdAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model InstagramAccount {
+  id                   String    @id @default(cuid())
+  workspaceId          String
+  igUserId             String    @unique
+  username             String
+  name                 String?
+  profilePicUrl        String?
+  accountType          String?
+  encryptedAccessToken String
+  tokenExpiresAt       DateTime?
+  isConnected          Boolean   @default(true)
+  lastSyncedAt         DateTime?
+  createdAt            DateTime  @default(now())
+
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  reels          Reel[]
+  campaigns      Campaign[]
+  leads          Lead[]
+  messageLogs    MessageLog[]
+  dailyAnalytics DailyAnalytics[]
+
+  @@index([workspaceId])
+}
+
+model Reel {
+  id                 String    @id @default(cuid())
+  instagramAccountId String
+  mediaId            String    @unique
+  mediaType          String    @default("REELS")
+  title              String
+  caption            String?
+  permalink          String?
+  thumbnailUrl       String?
+  mediaUrl           String?
+  publishedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@index([instagramAccountId])
+}
+
+model Asset {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  title            String
+  type             AssetType
+  url              String
+  mimeType         String?
+  fileSize         Int?
+  storageProvider  String    @default("EXTERNAL_URL")
+  storageKey       String?
+  metaAttachmentId String?
+  createdAt        DateTime  @default(now())
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaigns Campaign[]
+
+  @@index([workspaceId])
+}
+
+model Campaign {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  reelId             String?
+  reelTitle          String
+  reelThumbnailUrl   String?
+  triggerKeywords    String[]
+  matchAnyDm         Boolean  @default(false)
+  followGateEnabled  Boolean  @default(true)
+  introMessage       String
+  deliveryMessage    String
+  retryFollowMessage String   @default("Looks like you haven't followed yet! Tap 'Visit profile' to follow, then tap 'I'm following' to unlock your link.")
+  assetId            String
+  isActive           Boolean  @default(true)
+  sentCount          Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  asset            Asset            @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  dailyAnalytics   DailyAnalytics[]
+
+  @@index([workspaceId, isActive])
+  @@index([instagramAccountId, reelId])
+}
+
+model Lead {
+  id                 String     @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  igScopedId         String
+  username           String?
+  fullName           String?
+  isFollowing        Boolean    @default(false)
+  lastCampaignId     String?
+  assetDelivered     Boolean    @default(false)
+  source             LeadSource @default(DM)
+  lastInteractionAt  DateTime   @default(now())
+  createdAt          DateTime   @default(now())
+
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  messageLogs      MessageLog[]
+
+  @@unique([instagramAccountId, igScopedId])
+  @@index([workspaceId, isFollowing, assetDelivered])
+  @@index([igScopedId])
+}
+
+model MessageLog {
+  id                 String           @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  leadId             String?
+  campaignId         String?
+  direction          MessageDirection
+  eventType          String           // e.g. "dm", "comment", "postback", "follow_gate", "asset_delivery", "retry_follow", "manual_reply"
+  externalEventId    String?          @unique // Prevents duplicate webhook replies
+  commentId          String?          @unique // Enforces 1 private reply per comment
+  payload            Json
+  status             MessageStatus    @default(RECEIVED)
+  errorMessage       String?
+  rolledUpAt         DateTime?
+  createdAt          DateTime         @default(now())
+
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  lead             Lead?            @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt]) // Critical for fast 7-day cleanup
+  @@index([workspaceId, createdAt])
+  @@index([leadId, createdAt])
+  @@index([rolledUpAt, createdAt])
+}
+
+model DailyAnalytics {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  campaignId         String
+  date               DateTime @db.Date
+  dmsReceived        Int      @default(0)
+  newFollowersGained Int      @default(0)
+  assetsDelivered    Int      @default(0)
+  failedDeliveries   Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  campaign         Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, date])
+  @@index([workspaceId, date])
+  @@index([instagramAccountId, date])
+}
