@@ -20,6 +20,40 @@ import { ensureLocalUploadsDir, LOCAL_UPLOADS_DIR } from './services/storage.js'
 import { startDmWorker } from './workers/dmWorker.js';
 import { startWebhookWorker } from './workers/webhookWorker.js';
 
+const UPLOAD_CONTENT_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.m4v': 'video/x-m4v',
+  '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.zip': 'application/zip',
+};
+
+const INLINE_PREVIEW_EXTENSIONS = new Set([
+  '.pdf',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.mp4',
+  '.mov',
+  '.webm',
+  '.m4v',
+  '.txt',
+]);
+
+const ATTACHMENT_DOWNLOAD_EXTENSIONS = new Set(['.docx', '.xlsx', '.zip', '.csv']);
+
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: env.NODE_ENV !== 'test',
@@ -54,9 +88,16 @@ export async function buildApp(): Promise<FastifyInstance> {
     prefix: '/uploads/',
     decorateReply: false,
     setHeaders: (res, filePath) => {
-      if (/\.pdf$/i.test(filePath)) {
-        res.setHeader('Content-Type', 'application/pdf');
+      const extMatch = /\.[^.]+$/.exec(filePath);
+      const ext = extMatch ? extMatch[0].toLowerCase() : '';
+      const contentType = UPLOAD_CONTENT_TYPES[ext];
+      if (contentType) {
+        res.setHeader('Content-Type', contentType);
+      }
+      if (INLINE_PREVIEW_EXTENSIONS.has(ext)) {
         res.setHeader('Content-Disposition', 'inline');
+      } else if (ATTACHMENT_DOWNLOAD_EXTENSIONS.has(ext)) {
+        res.setHeader('Content-Disposition', 'attachment');
       }
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     },

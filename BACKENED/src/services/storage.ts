@@ -13,25 +13,35 @@ import { env, resolveBackendBaseUrl } from '../config/env.js';
 export const LOCAL_UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
 
 /**
- * Rewrites any legacy localhost / 127.0.0.1 `/uploads/...` URL (or relative `/uploads/...` path)
- * to use the active `BACKEND_URL` origin before returning via API or sending in DMs.
+ * Normalizes and rewrites asset URLs across all asset types (images, videos, documents, links):
+ * - Rewrites legacy `localhost` / `127.0.0.1` URLs or relative `/uploads/...` paths to `BACKEND_URL`
+ * - Preserves valid external `http://` / `https://` URLs untouched
+ * - Prepends `https://` when an external link is missing a scheme
  */
 export function rewriteAssetUrl(assetUrl: string): string {
+  const trimmed = assetUrl.trim();
+  if (!trimmed) {
+    return trimmed;
+  }
+
   const baseUrl = resolveBackendBaseUrl();
+
+  if (/^\/?uploads\//i.test(trimmed)) {
+    const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+    return `${baseUrl}${normalizedPath}`;
+  }
+
+  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed);
+  const candidate = hasScheme ? trimmed : `https://${trimmed}`;
+
   try {
-    const parsed = new URL(assetUrl);
-    if (
-      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
-      parsed.pathname.startsWith('/uploads/')
-    ) {
+    const parsed = new URL(candidate);
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
       return `${baseUrl}${parsed.pathname}${parsed.search}${parsed.hash}`;
     }
-    return assetUrl;
+    return hasScheme ? trimmed : parsed.href;
   } catch {
-    if (assetUrl.startsWith('/uploads/')) {
-      return `${baseUrl}${assetUrl}`;
-    }
-    return assetUrl;
+    return trimmed;
   }
 }
 

@@ -9,14 +9,34 @@ import { deleteStoredAsset, rewriteAssetUrl, uploadAssetBuffer } from '../servic
 const createLinkAssetSchema = z.object({
   title: z.string().trim().max(150).optional(),
   name: z.string().trim().max(150).optional(),
-  url: z.string().url().refine((u) => /^https?:\/\//i.test(u), {
-    message: 'Only HTTP and HTTPS URLs are allowed',
-  }),
+  url: z.preprocess(
+    (val) => (typeof val === 'string' ? rewriteAssetUrl(val) : val),
+    z
+      .string()
+      .url()
+      .refine((u) => /^https?:\/\//i.test(u), {
+        message: 'Only HTTP and HTTPS URLs are allowed',
+      }),
+  ),
   type: z.enum(['PDF', 'VIDEO', 'URL', 'IMAGE']).optional(),
 });
 
+const DOCUMENT_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain',
+  'text/csv',
+  'application/csv',
+  'application/zip',
+  'application/x-zip-compressed',
+]);
+
 function inferTypeFromFile(filename: string, mimeType: string): AssetType | null {
-  if (mimeType === 'application/pdf' || /\.pdf$/i.test(filename)) {
+  if (
+    DOCUMENT_MIME_TYPES.has(mimeType) ||
+    /\.(pdf|docx|xlsx|txt|csv|zip)$/i.test(filename)
+  ) {
     return AssetType.PDF;
   }
   if (mimeType.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(filename)) {
@@ -63,7 +83,8 @@ export async function assetRoutes(app: FastifyInstance): Promise<void> {
     if (!assetType) {
       return reply.status(400).send({
         error: 'UnsupportedMediaType',
-        message: 'Only PDF, video (.mp4, .mov, .webm, .m4v), and image (.png, .jpg, .webp, .gif) files are supported',
+        message:
+          'Supported files: PDF/docs (.pdf, .docx, .xlsx, .txt, .csv, .zip), videos (.mp4, .mov, .webm, .m4v), and images (.png, .jpg, .webp, .gif)',
       });
     }
 
@@ -98,7 +119,9 @@ export async function assetRoutes(app: FastifyInstance): Promise<void> {
       },
     });
 
-    return reply.status(201).send({ asset });
+    return reply.status(201).send({
+      asset: { ...asset, url: rewriteAssetUrl(asset.url) },
+    });
   });
 
   const handleCreateUrlAsset = async (
@@ -110,7 +133,8 @@ export async function assetRoutes(app: FastifyInstance): Promise<void> {
       return { error: parsed.error.flatten().fieldErrors };
     }
 
-    const urlObj = new URL(parsed.data.url);
+    const normalizedUrl = rewriteAssetUrl(parsed.data.url);
+    const urlObj = new URL(normalizedUrl);
     const inferredType: AssetType =
       parsed.data.type ??
       (/youtube\.com|youtu\.be|vimeo\.com/i.test(urlObj.hostname)
@@ -123,14 +147,14 @@ export async function assetRoutes(app: FastifyInstance): Promise<void> {
         title: parsed.data.title || parsed.data.name || urlObj.hostname,
         type: inferredType,
         storageProvider: 'EXTERNAL_URL',
-        url: parsed.data.url,
+        url: normalizedUrl,
       },
       include: {
         _count: { select: { campaigns: true } },
       },
     });
 
-    return { asset };
+    return { asset: { ...asset, url: rewriteAssetUrl(asset.url) } };
   };
 
   app.post('/url', async (request, reply) => {

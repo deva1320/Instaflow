@@ -3,7 +3,7 @@ services:
     name: kreactive-konect-api
     runtime: node
     rootDir: BACKENED
-    buildCommand: npm ci && npx prisma generate && npm run build
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build
     startCommand: npm run start:prod
     healthCheckPath: /health
     envVars:

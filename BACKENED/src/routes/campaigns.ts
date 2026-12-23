@@ -52,6 +52,19 @@ function validateCampaignReadyForActivation(campaign: {
   return null;
 }
 
+function serializeCampaign<T extends { asset?: { url: string } | null }>(campaign: T): T {
+  if (!campaign.asset) {
+    return campaign;
+  }
+  return {
+    ...campaign,
+    asset: {
+      ...campaign.asset,
+      url: rewriteAssetUrl(campaign.asset.url),
+    },
+  };
+}
+
 export async function campaignRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authGuard);
 
@@ -180,7 +193,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       include: { asset: true },
     });
 
-    return reply.status(201).send({ campaign });
+    return reply.status(201).send({ campaign: serializeCampaign(campaign) });
   });
 
   app.patch('/:id', async (request, reply) => {
@@ -256,7 +269,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       include: { asset: true },
     });
 
-    return reply.send({ campaign });
+    return reply.send({ campaign: serializeCampaign(campaign) });
   });
 
   app.post('/:id/publish', async (request, reply) => {
@@ -279,7 +292,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       include: { asset: true },
     });
 
-    return reply.send({ campaign });
+    return reply.send({ campaign: serializeCampaign(campaign) });
   });
 
   app.delete('/:id', async (request, reply) => {

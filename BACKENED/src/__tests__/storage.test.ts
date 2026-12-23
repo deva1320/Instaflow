@@ -10,7 +10,7 @@ import {
   uploadAssetBuffer,
 } from '../services/storage.js';
 
-describe('Backend URL Resolution, Legacy Upload Rewrite, and Static PDF Serving', () => {
+describe('Backend URL Resolution, Upload Rewrite, and Multi-Type Static Serving', () => {
   const originalEnv = { ...process.env };
 
   afterEach(() => {
@@ -37,7 +37,7 @@ describe('Backend URL Resolution, Legacy Upload Rewrite, and Static PDF Serving'
     expect(resolveBackendBaseUrl()).toBe('https://kreactive-konect-api.onrender.com');
   });
 
-  it('rewrites legacy localhost/127.0.0.1 /uploads URLs to BACKEND_URL', () => {
+  it('rewrites localhost/relative /uploads URLs, preserves https:// links, and normalizes scheme-less external links', () => {
     process.env.BACKEND_URL = 'https://kreactive-konect-api.onrender.com/';
     process.env.NODE_ENV = 'production';
 
@@ -46,45 +46,121 @@ describe('Backend URL Resolution, Legacy Upload Rewrite, and Static PDF Serving'
     ).toBe('https://kreactive-konect-api.onrender.com/uploads/ws_1/12345-Guide.pdf');
 
     expect(
-      rewriteAssetUrl('http://127.0.0.1:4000/uploads/ws_1/12345-Guide.pdf'),
-    ).toBe('https://kreactive-konect-api.onrender.com/uploads/ws_1/12345-Guide.pdf');
+      rewriteAssetUrl('http://127.0.0.1:4000/uploads/ws_1/banner.png'),
+    ).toBe('https://kreactive-konect-api.onrender.com/uploads/ws_1/banner.png');
 
-    expect(rewriteAssetUrl('https://example.com/product')).toBe('https://example.com/product');
+    expect(
+      rewriteAssetUrl('/uploads/ws_1/video.mp4'),
+    ).toBe('https://kreactive-konect-api.onrender.com/uploads/ws_1/video.mp4');
+
+    expect(rewriteAssetUrl('https://example.com/product?id=42')).toBe(
+      'https://example.com/product?id=42',
+    );
+
+    expect(rewriteAssetUrl('notion.so/creator-guide')).toBe(
+      'https://notion.so/creator-guide',
+    );
   });
 
-  it('uploads PDF using BACKEND_URL and serves it via /uploads/ with Content-Type: application/pdf', async () => {
+  it('uploads and serves PDF, PNG, JPG, MP4, TXT, DOCX, XLSX, CSV, and ZIP with proper headers', async () => {
     process.env.BACKEND_URL = 'https://kreactive-konect-api.onrender.com/';
     process.env.NODE_ENV = 'test';
 
-    const stored = await uploadAssetBuffer({
-      workspaceId: 'ws_test_pdf',
-      originalFilename: 'guide.pdf',
-      mimeType: 'application/pdf',
-      buffer: Buffer.from('%PDF-1.4\n%test\n', 'utf8'),
-    });
+    const testCases = [
+      {
+        filename: 'guide.pdf',
+        mimeType: 'application/pdf',
+        expectedContentType: 'application/pdf',
+        expectedDisposition: 'inline',
+      },
+      {
+        filename: 'photo.png',
+        mimeType: 'image/png',
+        expectedContentType: 'image/png',
+        expectedDisposition: 'inline',
+      },
+      {
+        filename: 'cover.jpg',
+        mimeType: 'image/jpeg',
+        expectedContentType: 'image/jpeg',
+        expectedDisposition: 'inline',
+      },
+      {
+        filename: 'clip.mp4',
+        mimeType: 'video/mp4',
+        expectedContentType: 'video/mp4',
+        expectedDisposition: 'inline',
+      },
+      {
+        filename: 'notes.txt',
+        mimeType: 'text/plain',
+        expectedContentType: 'text/plain',
+        expectedDisposition: 'inline',
+      },
+      {
+        filename: 'handbook.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        expectedContentType:
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        expectedDisposition: 'attachment',
+      },
+      {
+        filename: 'tracker.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        expectedContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        expectedDisposition: 'attachment',
+      },
+      {
+        filename: 'leads.csv',
+        mimeType: 'text/csv',
+        expectedContentType: 'text/csv',
+        expectedDisposition: 'attachment',
+      },
+      {
+        filename: 'bundle.zip',
+        mimeType: 'application/zip',
+        expectedContentType: 'application/zip',
+        expectedDisposition: 'attachment',
+      },
+    ];
 
-    expect(stored.url.startsWith('https://kreactive-konect-api.onrender.com/uploads/ws_test_pdf/')).toBe(
-      true,
-    );
-
-    const relativeUrlPath = new URL(stored.url).pathname;
     const app = await buildApp();
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: relativeUrlPath,
-      });
+    const uploadedKeys: string[] = [];
 
-      expect(res.statusCode).toBe(200);
-      expect(res.headers['content-type']).toContain('application/pdf');
+    try {
+      for (const tc of testCases) {
+        const stored = await uploadAssetBuffer({
+          workspaceId: 'ws_test_multi',
+          originalFilename: tc.filename,
+          mimeType: tc.mimeType,
+          buffer: Buffer.from(`sample-${tc.filename}`, 'utf8'),
+        });
+        uploadedKeys.push(stored.storageKey);
+
+        expect(
+          stored.url.startsWith('https://kreactive-konect-api.onrender.com/uploads/ws_test_multi/'),
+        ).toBe(true);
+
+        const relativeUrlPath = new URL(stored.url).pathname;
+        const res = await app.inject({
+          method: 'GET',
+          url: relativeUrlPath,
+        });
+
+        expect(res.statusCode).toBe(200);
+        expect(res.headers['content-type']).toContain(tc.expectedContentType);
+        expect(res.headers['content-disposition']).toBe(tc.expectedDisposition);
+        expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
+      }
     } finally {
       await app.close();
-      await deleteStoredAsset('LOCAL', stored.storageKey);
-      await fs.rm(path.join(LOCAL_UPLOADS_DIR, 'ws_test_pdf'), {
+      for (const key of uploadedKeys) {
+        await deleteStoredAsset('LOCAL', key);
+      }
+      await fs.rm(path.join(LOCAL_UPLOADS_DIR, 'ws_test_multi'), {
         recursive: true,
         force: true,
       });
     }
   });
 });
-
