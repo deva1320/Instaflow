@@ -9,8 +9,67 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env, resolveBackendBaseUrl } from '../config/env.js';
+import { prisma } from '../config/prisma.js';
 
 export const LOCAL_UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+
+export const UPLOAD_CONTENT_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.m4v': 'video/x-m4v',
+  '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.zip': 'application/zip',
+};
+
+export const INLINE_PREVIEW_EXTENSIONS = new Set([
+  '.pdf',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.mp4',
+  '.mov',
+  '.webm',
+  '.m4v',
+  '.txt',
+]);
+
+export const ATTACHMENT_DOWNLOAD_EXTENSIONS = new Set(['.docx', '.xlsx', '.zip', '.csv']);
+
+export function getUploadResponseHeaders(
+  filePath: string,
+  fallbackMimeType?: string,
+): Record<string, string> {
+  const extMatch = /\.[^.]+$/.exec(filePath);
+  const ext = extMatch ? extMatch[0].toLowerCase() : '';
+  const headers: Record<string, string> = {
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+  };
+
+  const contentType = UPLOAD_CONTENT_TYPES[ext] ?? fallbackMimeType;
+  if (contentType) {
+    headers['Content-Type'] = contentType;
+  }
+
+  if (INLINE_PREVIEW_EXTENSIONS.has(ext)) {
+    headers['Content-Disposition'] = 'inline';
+  } else if (ATTACHMENT_DOWNLOAD_EXTENSIONS.has(ext)) {
+    headers['Content-Disposition'] = 'attachment';
+  }
+
+  return headers;
+}
 
 /**
  * Normalizes and rewrites asset URLs across all asset types (images, videos, documents, links):
@@ -82,6 +141,22 @@ export async function ensureLocalUploadsDir(): Promise<void> {
   await fs.mkdir(LOCAL_UPLOADS_DIR, { recursive: true });
 }
 
+/**
+ * Ensures the PostgreSQL AssetBlob table exists so local uploads survive ephemeral
+ * container restarts/redeploys even without S3/R2 or running `prisma migrate deploy`.
+ */
+export async function ensureAssetBlobTable(): Promise<void> {
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "AssetBlob" (
+      "id" TEXT PRIMARY KEY,
+      "storageKey" TEXT NOT NULL UNIQUE,
+      "mimeType" TEXT NOT NULL,
+      "data" BYTEA NOT NULL,
+      "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+
 export async function uploadAssetBuffer(params: {
   workspaceId: string;
   originalFilename: string;
@@ -130,6 +205,26 @@ export async function uploadAssetBuffer(params: {
   const fullPath = path.join(workspaceDir, localFilename);
   await fs.writeFile(fullPath, params.buffer);
 
+  // Persist file bytes in PostgreSQL so files survive Render ephemeral disk wipes
+  try {
+    await prisma.assetBlob.upsert({
+      where: { storageKey: objectKey },
+      create: {
+        storageKey: objectKey,
+        mimeType: params.mimeType,
+        data: Uint8Array.from(params.buffer),
+      },
+      update: {
+        mimeType: params.mimeType,
+        data: Uint8Array.from(params.buffer),
+      },
+    });
+  } catch (err) {
+    if (env.NODE_ENV !== 'test') {
+      console.error('[storage] Failed to persist upload blob to PostgreSQL:', err);
+    }
+  }
+
   const baseUrl = resolveBackendBaseUrl();
   const publicUrl = `${baseUrl}/uploads/${encodeURIComponent(
     params.workspaceId,
@@ -141,6 +236,41 @@ export async function uploadAssetBuffer(params: {
     url: publicUrl,
     fileSize: params.buffer.byteLength,
   };
+}
+
+/**
+ * Loads an uploaded file from PostgreSQL if missing from local disk (e.g. after Render redeploy)
+ * and re-populates the local disk cache best-effort.
+ */
+export async function readStoredLocalBlob(
+  storageKey: string,
+): Promise<{ data: Buffer; mimeType: string } | null> {
+  const normalizedKey = storageKey.replace(/^\/+/, '');
+  const resolved = path.resolve(LOCAL_UPLOADS_DIR, normalizedKey);
+  if (!resolved.startsWith(LOCAL_UPLOADS_DIR)) {
+    return null;
+  }
+
+  try {
+    const record = await prisma.assetBlob.findUnique({
+      where: { storageKey: normalizedKey },
+      select: { data: true, mimeType: true },
+    });
+    if (!record) {
+      return null;
+    }
+
+    const buffer = Buffer.from(record.data);
+
+    // Re-cache onto local disk best-effort for subsequent fast static hits
+    fs.mkdir(path.dirname(resolved), { recursive: true })
+      .then(() => fs.writeFile(resolved, buffer))
+      .catch(() => {});
+
+    return { data: buffer, mimeType: record.mimeType };
+  } catch {
+    return null;
+  }
 }
 
 export async function deleteStoredAsset(
@@ -168,5 +298,11 @@ export async function deleteStoredAsset(
       throw new Error('Invalid local storage key path');
     }
     await fs.rm(resolved, { force: true });
+
+    try {
+      await prisma.assetBlob.deleteMany({ where: { storageKey } });
+    } catch {
+      // Ignore in test environments without PostgreSQL
+    }
   }
 }

@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveBackendBaseUrl } from '../config/env.js';
+import { prisma } from '../config/prisma.js';
 import { buildApp } from '../server.js';
 import {
   deleteStoredAsset,
@@ -65,6 +66,11 @@ describe('Backend URL Resolution, Upload Rewrite, and Multi-Type Static Serving'
   it('uploads and serves PDF, PNG, JPG, MP4, TXT, DOCX, XLSX, CSV, and ZIP with proper headers', async () => {
     process.env.BACKEND_URL = 'https://kreactive-konect-api.onrender.com/';
     process.env.NODE_ENV = 'test';
+
+    const upsertSpy = vi.spyOn(prisma.assetBlob, 'upsert').mockResolvedValue({} as never);
+    const deleteSpy = vi
+      .spyOn(prisma.assetBlob, 'deleteMany')
+      .mockResolvedValue({ count: 1 } as never);
 
     const testCases = [
       {
@@ -157,7 +163,47 @@ describe('Backend URL Resolution, Upload Rewrite, and Multi-Type Static Serving'
       for (const key of uploadedKeys) {
         await deleteStoredAsset('LOCAL', key);
       }
+      expect(upsertSpy).toHaveBeenCalledTimes(testCases.length);
+      expect(deleteSpy).toHaveBeenCalledTimes(testCases.length);
+      vi.restoreAllMocks();
       await fs.rm(path.join(LOCAL_UPLOADS_DIR, 'ws_test_multi'), {
+        recursive: true,
+        force: true,
+      });
+    }
+  });
+
+  it('recovers and serves uploaded files from PostgreSQL AssetBlob when missing on ephemeral disk', async () => {
+    const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const findUniqueSpy = vi
+      .spyOn(prisma.assetBlob, 'findUnique')
+      .mockResolvedValue({
+        data: jpgBytes,
+        mimeType: 'image/jpeg',
+      } as never);
+
+    const app = await buildApp();
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/uploads/ws_ephemeral_test/1798028455448-58d1eab02096-Butterfly.jpg',
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toBe('image/jpeg');
+      expect(res.headers['content-disposition']).toBe('inline');
+      expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
+      expect(res.rawPayload).toEqual(jpgBytes);
+      expect(findUniqueSpy).toHaveBeenCalledWith({
+        where: {
+          storageKey: 'ws_ephemeral_test/1798028455448-58d1eab02096-Butterfly.jpg',
+        },
+        select: { data: true, mimeType: true },
+      });
+    } finally {
+      vi.restoreAllMocks();
+      await app.close();
+      await fs.rm(path.join(LOCAL_UPLOADS_DIR, 'ws_ephemeral_test'), {
         recursive: true,
         force: true,
       });

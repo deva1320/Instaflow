@@ -16,43 +16,15 @@ import { campaignRoutes } from './routes/campaigns.js';
 import { instagramRoutes } from './routes/instagram.js';
 import { leadRoutes } from './routes/leads.js';
 import { webhookRoutes } from './routes/webhooks.js';
-import { ensureLocalUploadsDir, LOCAL_UPLOADS_DIR } from './services/storage.js';
+import {
+  ensureAssetBlobTable,
+  ensureLocalUploadsDir,
+  getUploadResponseHeaders,
+  LOCAL_UPLOADS_DIR,
+  readStoredLocalBlob,
+} from './services/storage.js';
 import { startDmWorker } from './workers/dmWorker.js';
 import { startWebhookWorker } from './workers/webhookWorker.js';
-
-const UPLOAD_CONTENT_TYPES: Record<string, string> = {
-  '.pdf': 'application/pdf',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.mp4': 'video/mp4',
-  '.mov': 'video/quicktime',
-  '.webm': 'video/webm',
-  '.m4v': 'video/x-m4v',
-  '.txt': 'text/plain; charset=utf-8',
-  '.csv': 'text/csv; charset=utf-8',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  '.zip': 'application/zip',
-};
-
-const INLINE_PREVIEW_EXTENSIONS = new Set([
-  '.pdf',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.gif',
-  '.mp4',
-  '.mov',
-  '.webm',
-  '.m4v',
-  '.txt',
-]);
-
-const ATTACHMENT_DOWNLOAD_EXTENSIONS = new Set(['.docx', '.xlsx', '.zip', '.csv']);
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -83,25 +55,51 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   await ensureLocalUploadsDir();
-  await app.register(fastifyStatic, {
-    root: LOCAL_UPLOADS_DIR,
-    prefix: '/uploads/',
-    decorateReply: false,
-    setHeaders: (res, filePath) => {
-      const extMatch = /\.[^.]+$/.exec(filePath);
-      const ext = extMatch ? extMatch[0].toLowerCase() : '';
-      const contentType = UPLOAD_CONTENT_TYPES[ext];
-      if (contentType) {
-        res.setHeader('Content-Type', contentType);
-      }
-      if (INLINE_PREVIEW_EXTENSIONS.has(ext)) {
-        res.setHeader('Content-Disposition', 'inline');
-      } else if (ATTACHMENT_DOWNLOAD_EXTENSIONS.has(ext)) {
-        res.setHeader('Content-Disposition', 'attachment');
-      }
-      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  await app.register(
+    async (uploadsApp) => {
+      await uploadsApp.register(fastifyStatic, {
+        root: LOCAL_UPLOADS_DIR,
+        prefix: '/',
+        decorateReply: false,
+        setHeaders: (res, filePath) => {
+          const headers = getUploadResponseHeaders(filePath);
+          for (const [key, value] of Object.entries(headers)) {
+            res.setHeader(key, value);
+          }
+        },
+      });
+
+      // Fallback to PostgreSQL AssetBlob when ephemeral local disk is wiped on redeploy
+      uploadsApp.setNotFoundHandler(async (request, reply) => {
+        const rawPath = (request.url.split('?')[0] ?? '').replace(/^\/uploads\/?/, '');
+        const segments = rawPath.split('/').filter(Boolean);
+        if (segments.length !== 2) {
+          return reply.code(404).send({
+            message: `Route ${request.method}:${request.url} not found`,
+            error: 'Not Found',
+            statusCode: 404,
+          });
+        }
+
+        const storageKey = `${decodeURIComponent(segments[0]!)}/${decodeURIComponent(segments[1]!)}`;
+        const blob = await readStoredLocalBlob(storageKey);
+        if (!blob) {
+          return reply.code(404).send({
+            message: `Route ${request.method}:${request.url} not found`,
+            error: 'Not Found',
+            statusCode: 404,
+          });
+        }
+
+        const headers = getUploadResponseHeaders(storageKey, blob.mimeType);
+        for (const [key, value] of Object.entries(headers)) {
+          reply.header(key, value);
+        }
+        return reply.code(200).send(blob.data);
+      });
     },
-  });
+    { prefix: '/uploads' },
+  );
 
   app.get('/health', async (_request, reply) => {
     const checks: Record<string, string> = {
@@ -143,6 +141,10 @@ export async function buildApp(): Promise<FastifyInstance> {
 }
 
 async function start(): Promise<void> {
+  await ensureAssetBlobTable().catch((err) => {
+    console.error('Failed to ensure AssetBlob table:', err);
+  });
+
   const app = await buildApp();
   const shouldStartWorkers = process.env.DISABLE_WORKERS !== 'true';
   const webhookWorker = shouldStartWorkers ? startWebhookWorker() : null;

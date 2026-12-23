@@ -92,6 +92,20 @@ CREATE TABLE "Asset" (
 );
 
 -- CreateTable
+CREATE TABLE "AssetBlob" (
+    "id" TEXT NOT NULL,
+    "storageKey" TEXT NOT NULL,
+    "mimeType" TEXT NOT NULL,
+    "data" BYTEA NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "AssetBlob_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AssetBlob_storageKey_key" ON "AssetBlob"("storageKey");
+
+-- CreateTable
 CREATE TABLE "Campaign" (
     "id" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,

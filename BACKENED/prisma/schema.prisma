@@ -129,6 +129,14 @@ model Asset {
   @@index([workspaceId])
 }
 
+model AssetBlob {
+  id         String   @id @default(cuid())
+  storageKey String   @unique
+  mimeType   String
+  data       Bytes
+  createdAt  DateTime @default(now())
+}
+
 model Campaign {
   id                 String   @id @default(cuid())
   workspaceId        String
