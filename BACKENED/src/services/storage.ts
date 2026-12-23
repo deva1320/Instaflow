@@ -206,8 +206,8 @@ export async function uploadAssetBuffer(params: {
   await fs.writeFile(fullPath, params.buffer);
 
   // Persist file bytes in PostgreSQL so files survive Render ephemeral disk wipes
-  try {
-    await prisma.assetBlob.upsert({
+  const persistBlob = () =>
+    prisma.assetBlob.upsert({
       where: { storageKey: objectKey },
       create: {
         storageKey: objectKey,
@@ -219,9 +219,17 @@ export async function uploadAssetBuffer(params: {
         data: Uint8Array.from(params.buffer),
       },
     });
+
+  try {
+    await persistBlob();
   } catch (err) {
     if (env.NODE_ENV !== 'test') {
-      console.error('[storage] Failed to persist upload blob to PostgreSQL:', err);
+      try {
+        await ensureAssetBlobTable();
+        await persistBlob();
+      } catch (retryErr) {
+        console.error('[storage] Failed to persist upload blob to PostgreSQL:', retryErr ?? err);
+      }
     }
   }
 
