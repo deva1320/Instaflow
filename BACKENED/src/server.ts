@@ -106,6 +106,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       status: 'ok',
       postgres: 'ok',
       redis: 'ok',
+      assetBlob: 'ok',
     };
 
     try {
@@ -113,6 +114,12 @@ export async function buildApp(): Promise<FastifyInstance> {
     } catch {
       checks.postgres = 'error';
       checks.status = 'degraded';
+    }
+
+    try {
+      await prisma.$queryRaw`SELECT 1 FROM "AssetBlob" LIMIT 1`;
+    } catch {
+      checks.assetBlob = 'missing';
     }
 
     try {

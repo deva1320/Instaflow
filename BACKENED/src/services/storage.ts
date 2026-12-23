@@ -247,6 +247,52 @@ export async function uploadAssetBuffer(params: {
 }
 
 /**
+ * Overwrites/restores an existing LOCAL asset's file bytes on disk and in PostgreSQL AssetBlob
+ * using its existing storageKey so existing DM links keep working.
+ */
+export async function overwriteLocalAssetBuffer(params: {
+  storageKey: string;
+  mimeType: string;
+  buffer: Buffer;
+}): Promise<{ fileSize: number }> {
+  const normalizedKey = params.storageKey.replace(/^\/+/, '');
+  const resolved = path.resolve(LOCAL_UPLOADS_DIR, normalizedKey);
+  if (!resolved.startsWith(LOCAL_UPLOADS_DIR)) {
+    throw new Error('Invalid local storage key path');
+  }
+
+  await fs.mkdir(path.dirname(resolved), { recursive: true });
+  await fs.writeFile(resolved, params.buffer);
+
+  const persistBlob = () =>
+    prisma.assetBlob.upsert({
+      where: { storageKey: normalizedKey },
+      create: {
+        storageKey: normalizedKey,
+        mimeType: params.mimeType,
+        data: Uint8Array.from(params.buffer),
+      },
+      update: {
+        mimeType: params.mimeType,
+        data: Uint8Array.from(params.buffer),
+      },
+    });
+
+  try {
+    await persistBlob();
+  } catch (err) {
+    if (env.NODE_ENV !== 'test') {
+      await ensureAssetBlobTable();
+      await persistBlob();
+    } else {
+      throw err;
+    }
+  }
+
+  return { fileSize: params.buffer.byteLength };
+}
+
+/**
  * Loads an uploaded file from PostgreSQL if missing from local disk (e.g. after Render redeploy)
  * and re-populates the local disk cache best-effort.
  */

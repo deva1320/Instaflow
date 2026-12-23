@@ -194,6 +194,19 @@ describe('Backend URL Resolution, Upload Rewrite, and Multi-Type Static Serving'
       expect(res.headers['content-disposition']).toBe('inline');
       expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
       expect(res.rawPayload).toEqual(jpgBytes);
+
+      // Remove cached file on disk and also verify HEAD request falls back to AssetBlob cleanly
+      await fs.rm(
+        path.join(LOCAL_UPLOADS_DIR, 'ws_ephemeral_test/1798028455448-58d1eab02096-Butterfly.jpg'),
+        { force: true },
+      );
+      const headRes = await app.inject({
+        method: 'HEAD',
+        url: '/uploads/ws_ephemeral_test/1798028455448-58d1eab02096-Butterfly.jpg',
+      });
+      expect(headRes.statusCode).toBe(200);
+      expect(headRes.headers['content-type']).toBe('image/jpeg');
+      expect(headRes.rawPayload.byteLength).toBe(0);
       expect(findUniqueSpy).toHaveBeenCalledWith({
         where: {
           storageKey: 'ws_ephemeral_test/1798028455448-58d1eab02096-Butterfly.jpg',

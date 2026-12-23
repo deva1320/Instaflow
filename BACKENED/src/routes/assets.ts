@@ -1,10 +1,18 @@
 import '@fastify/jwt';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { AssetType } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
 import { authGuard } from '../middleware/authGuard.js';
-import { deleteStoredAsset, rewriteAssetUrl, uploadAssetBuffer } from '../services/storage.js';
+import {
+  deleteStoredAsset,
+  LOCAL_UPLOADS_DIR,
+  overwriteLocalAssetBuffer,
+  rewriteAssetUrl,
+  uploadAssetBuffer,
+} from '../services/storage.js';
 
 const createLinkAssetSchema = z.object({
   title: z.string().trim().max(150).optional(),
@@ -62,12 +70,50 @@ export async function assetRoutes(app: FastifyInstance): Promise<void> {
       },
     });
 
-    return reply.send({
-      assets: assets.map((asset) => ({
-        ...asset,
-        url: rewriteAssetUrl(asset.url),
-      })),
-    });
+    const localKeys = assets
+      .filter((a) => a.storageProvider === 'LOCAL' && a.storageKey)
+      .map((a) => a.storageKey as string);
+
+    const blobKeys = new Set<string>();
+    if (localKeys.length > 0) {
+      try {
+        const blobs = await prisma.assetBlob.findMany({
+          where: { storageKey: { in: localKeys } },
+          select: { storageKey: true },
+        });
+        for (const b of blobs) {
+          blobKeys.add(b.storageKey);
+        }
+      } catch {
+        // Ignore if AssetBlob table is not initialized yet
+      }
+    }
+
+    const enriched = await Promise.all(
+      assets.map(async (asset) => {
+        let fileAvailable = true;
+        if (asset.storageProvider === 'LOCAL') {
+          if (asset.storageKey && blobKeys.has(asset.storageKey)) {
+            fileAvailable = true;
+          } else if (asset.storageKey) {
+            const localPath = path.resolve(LOCAL_UPLOADS_DIR, asset.storageKey);
+            fileAvailable = await fs
+              .access(localPath)
+              .then(() => true)
+              .catch(() => false);
+          } else {
+            fileAvailable = false;
+          }
+        }
+        return {
+          ...asset,
+          url: rewriteAssetUrl(asset.url),
+          fileAvailable,
+        };
+      }),
+    );
+
+    return reply.send({ assets: enriched });
   });
 
   app.post('/upload', async (request, reply) => {
@@ -120,7 +166,89 @@ export async function assetRoutes(app: FastifyInstance): Promise<void> {
     });
 
     return reply.status(201).send({
-      asset: { ...asset, url: rewriteAssetUrl(asset.url) },
+      asset: { ...asset, url: rewriteAssetUrl(asset.url), fileAvailable: true },
+    });
+  });
+
+  // Re-upload/restore file bytes for an existing LOCAL asset keeping its exact URL/storageKey
+  app.put('/:id/file', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const existing = await prisma.asset.findFirst({
+      where: { id, workspaceId: request.user.workspaceId },
+    });
+
+    if (!existing) {
+      return reply.status(404).send({ error: 'NotFound', message: 'Asset not found' });
+    }
+
+    const file = await request.file();
+    if (!file) {
+      return reply.status(400).send({
+        error: 'ValidationError',
+        message: 'A file is required in multipart field',
+      });
+    }
+
+    const buffer = await file.toBuffer();
+    if (buffer.byteLength === 0) {
+      return reply.status(400).send({
+        error: 'ValidationError',
+        message: 'Uploaded file is empty',
+      });
+    }
+
+    let targetKey = existing.storageKey;
+    if (!targetKey) {
+      try {
+        const parsedUrl = new URL(existing.url);
+        targetKey = decodeURIComponent(parsedUrl.pathname.replace(/^\/uploads\/?/, ''));
+      } catch {
+        targetKey = null;
+      }
+    }
+
+    if (!targetKey) {
+      const stored = await uploadAssetBuffer({
+        workspaceId: request.user.workspaceId,
+        originalFilename: file.filename,
+        mimeType: file.mimetype,
+        buffer,
+      });
+      const updated = await prisma.asset.update({
+        where: { id: existing.id },
+        data: {
+          storageProvider: stored.storageProvider,
+          storageKey: stored.storageKey,
+          url: stored.url,
+          mimeType: file.mimetype,
+          fileSize: stored.fileSize,
+        },
+        include: { _count: { select: { campaigns: true } } },
+      });
+      return reply.send({
+        asset: { ...updated, url: rewriteAssetUrl(updated.url), fileAvailable: true },
+      });
+    }
+
+    const { fileSize } = await overwriteLocalAssetBuffer({
+      storageKey: targetKey,
+      mimeType: file.mimetype,
+      buffer,
+    });
+
+    const updated = await prisma.asset.update({
+      where: { id: existing.id },
+      data: {
+        storageProvider: 'LOCAL',
+        storageKey: targetKey,
+        mimeType: file.mimetype,
+        fileSize,
+      },
+      include: { _count: { select: { campaigns: true } } },
+    });
+
+    return reply.send({
+      asset: { ...updated, url: rewriteAssetUrl(updated.url), fileAvailable: true },
     });
   });
 

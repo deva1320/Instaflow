@@ -133,6 +133,7 @@ export interface ApiAsset {
   mimeType: string | null
   fileSize: number | null
   storageProvider: string
+  fileAvailable?: boolean
   createdAt: string
   _count?: { campaigns: number }
 }
@@ -252,6 +253,14 @@ export const assetsApi = {
     formData.append('file', file)
     return request<{ asset: ApiAsset }>('/api/assets/upload', {
       method: 'POST',
+      body: formData,
+    })
+  },
+  reuploadFile: (assetId: string, file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request<{ asset: ApiAsset }>(`/api/assets/${assetId}/file`, {
+      method: 'PUT',
       body: formData,
     })
   },

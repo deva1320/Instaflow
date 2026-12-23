@@ -474,6 +474,8 @@ function App() {
 
   const modal = useRef<HTMLDialogElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const reuploadInput = useRef<HTMLInputElement>(null)
+  const reuploadAssetId = useRef<string | null>(null)
   const attachOnUpload = useRef(false)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -755,6 +757,22 @@ function App() {
       notify('Asset deleted.')
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Could not delete asset.')
+    }
+  }
+
+  const handleReuploadFile = async (file?: File) => {
+    const targetId = reuploadAssetId.current
+    reuploadAssetId.current = null
+    if (!file || !targetId) return
+    setUploadingAsset(true)
+    try {
+      const res = await assetsApi.reuploadFile(targetId, file)
+      setAssets((prev) => prev.map((a) => (a.id === targetId ? res.asset : a)))
+      notify('Asset file restored and persisted to database.')
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Could not re-upload file.')
+    } finally {
+      setUploadingAsset(false)
     }
   }
 
@@ -1717,46 +1735,79 @@ function App() {
             )}
 
             {page === 'Uploaded Assets' && (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {assets.map((item) => (
-                  <article className={`${card} min-w-0 p-4`} key={item.id}>
-                    <div className="flex items-center justify-between">
-                      <span className="grid size-10 place-items-center rounded-lg bg-indigo-50 text-brand">
-                        <Icon name={assetIcon(item)} size={20} />
-                      </span>
-                      <span className="rounded-full bg-slate-100 px-2 py-1 text-[12px] font-bold text-muted">
-                        {item.type}
-                      </span>
-                    </div>
-                    <h2 className="mt-4 break-words font-bold">{item.title}</h2>
-                    <p className="mt-1 text-muted">
-                      {formatFileSize(item.fileSize, item.type)} · {item._count?.campaigns ?? 0}{' '}
-                      linked campaigns
-                    </p>
-                    <div className="mt-4 flex items-center gap-2">
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={`${button} flex-1`}
-                      >
-                        Open asset <Icon name="external" size={15} />
-                      </a>
-                      <button
-                        type="button"
-                        aria-label={`Delete ${item.title}`}
-                        className={`${button} px-3 text-red-700 hover:bg-red-50`}
-                        onClick={() => void handleDeleteAsset(item.id)}
-                      >
-                        <Icon name="trash" size={16} />
-                      </button>
-                    </div>
-                  </article>
-                ))}
-                {!assets.length && (
-                  <p className="text-muted">No assets uploaded yet. Click Upload New Asset above.</p>
-                )}
-              </div>
+              <>
+                <input
+                  ref={reuploadInput}
+                  hidden
+                  type="file"
+                  accept="application/pdf,video/*,image/*,.pdf,.mp4,.mov,.webm,.png,.jpg,.jpeg,.webp,.gif,.docx,.xlsx,.txt,.csv,.zip"
+                  onChange={(e) => {
+                    void handleReuploadFile(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  {assets.map((item) => (
+                    <article className={`${card} min-w-0 p-4`} key={item.id}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="grid size-10 place-items-center rounded-lg bg-indigo-50 text-brand">
+                          <Icon name={assetIcon(item)} size={20} />
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {item.fileAvailable === false && (
+                            <span className="rounded-full bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900">
+                              File missing · Re-upload
+                            </span>
+                          )}
+                          <span className="rounded-full bg-slate-100 px-2 py-1 text-[12px] font-bold text-muted">
+                            {item.type}
+                          </span>
+                        </div>
+                      </div>
+                      <h2 className="mt-4 break-words font-bold">{item.title}</h2>
+                      <p className="mt-1 text-muted">
+                        {formatFileSize(item.fileSize, item.type)} · {item._count?.campaigns ?? 0}{' '}
+                        linked campaigns
+                      </p>
+                      <div className="mt-4 flex items-center gap-2">
+                        {item.fileAvailable === false ? (
+                          <button
+                            type="button"
+                            disabled={uploadingAsset}
+                            className={`${primary} flex-1`}
+                            onClick={() => {
+                              reuploadAssetId.current = item.id
+                              reuploadInput.current?.click()
+                            }}
+                          >
+                            <Icon name="upload" size={15} /> Re-upload file
+                          </button>
+                        ) : (
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={`${button} flex-1`}
+                          >
+                            Open asset <Icon name="external" size={15} />
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Delete ${item.title}`}
+                          className={`${button} px-3 text-red-700 hover:bg-red-50`}
+                          onClick={() => void handleDeleteAsset(item.id)}
+                        >
+                          <Icon name="trash" size={16} />
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                  {!assets.length && (
+                    <p className="text-muted">No assets uploaded yet. Click Upload New Asset above.</p>
+                  )}
+                </div>
+              </>
             )}
 
             {page === 'Leads CRM' && (
@@ -1978,7 +2029,7 @@ function App() {
           ref={fileInput}
           hidden
           type="file"
-          accept="application/pdf,video/*,image/*,.pdf,.mp4,.mov,.webm,.png,.jpg,.jpeg,.webp"
+          accept="application/pdf,video/*,image/*,.pdf,.mp4,.mov,.webm,.png,.jpg,.jpeg,.webp,.gif,.docx,.xlsx,.txt,.csv,.zip"
           onChange={(e) => {
             void handleFileUpload(e.target.files?.[0])
             e.target.value = ''
