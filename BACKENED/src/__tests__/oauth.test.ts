@@ -21,7 +21,7 @@ describe('Meta Unified Login OAuth Flow', () => {
     expect(url.searchParams.get('display')).toBe('popup');
     expect(url.searchParams.get('override_default_response_type')).toBe('true');
     expect(url.searchParams.get('redirect_uri')).toBe(
-      'https://stopwatch-thickness-pecan.ngrok-free.dev/api/instagram/callback',
+      'https://kreactive-konect-api.onrender.com/api/instagram/callback',
     );
     expect(url.searchParams.get('response_type')).toBe('code');
     expect(url.searchParams.get('state')).toBe('csrf_state_123');

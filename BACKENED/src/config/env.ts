@@ -41,7 +41,7 @@ const envSchema = z.object({
   META_REDIRECT_URI: z
     .string()
     .url()
-    .default('https://stopwatch-thickness-pecan.ngrok-free.dev/api/instagram/callback'),
+    .default('https://kreactive-konect-api.onrender.com/api/instagram/callback'),
   META_WEBHOOK_VERIFY_TOKEN: z.string().default('instaflow_webhook_verify_token'),
   META_WEBHOOK_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(300),
 
@@ -77,8 +77,7 @@ export const env = {
   ),
   isS3Configured: Boolean(
     parsed.data.S3_BUCKET &&
-      parsed.data.S3_ACCESS_KEY_ID &&
-      parsed.data.S3_SECRET_ACCESS_KEY,
+    parsed.data.S3_ACCESS_KEY_ID &&
+    parsed.data.S3_SECRET_ACCESS_KEY,
   ),
 };
-

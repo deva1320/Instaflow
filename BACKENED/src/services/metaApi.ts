@@ -120,7 +120,7 @@ export function buildInstagramOAuthUrl(state: string): string {
   const clientId = env.META_APP_ID || '3294725427384165';
   const redirectUri =
     env.META_REDIRECT_URI ||
-    'https://stopwatch-thickness-pecan.ngrok-free.dev/api/instagram/callback';
+    'https://kreactive-konect-api.onrender.com/api/instagram/callback';
   const configId = env.META_LOGIN_CONFIG_ID || '1153184350677690';
 
   const params = new URLSearchParams({
@@ -146,7 +146,7 @@ export async function exchangeCodeForShortLivedToken(code: string): Promise<{
   const clientSecret = env.META_APP_SECRET;
   const redirectUri =
     env.META_REDIRECT_URI ||
-    'https://stopwatch-thickness-pecan.ngrok-free.dev/api/instagram/callback';
+    'https://kreactive-konect-api.onrender.com/api/instagram/callback';
   const tokenEndpoint =
     env.META_TOKEN_URL || 'https://graph.facebook.com/v27.0/oauth/access_token';
 
@@ -479,18 +479,18 @@ export async function resolveInstagramAccountFromFacebookToken(userAccessToken: 
 
   console.error(
     '[metaApi] Failed to resolve Instagram Business Account from Meta responses:\n' +
-      JSON.stringify(
-        {
-          meAccounts: { status: accountsRes.status, response: accountsRes.json },
-          meBusinesses: { status: businessesRes.status, response: businessesRes.json },
-          debugToken: { status: debugRes.status, response: debugRes.json },
-          igNode: igNodeRes ? { status: igNodeRes.status, response: igNodeRes.json } : null,
-          assignedAccounts: { status: assignedRes.status, response: assignedRes.json },
-          directIgNode: { status: directIgRes.status, response: directIgRes.json },
-        },
-        null,
-        2,
-      ),
+    JSON.stringify(
+      {
+        meAccounts: { status: accountsRes.status, response: accountsRes.json },
+        meBusinesses: { status: businessesRes.status, response: businessesRes.json },
+        debugToken: { status: debugRes.status, response: debugRes.json },
+        igNode: igNodeRes ? { status: igNodeRes.status, response: igNodeRes.json } : null,
+        assignedAccounts: { status: assignedRes.status, response: assignedRes.json },
+        directIgNode: { status: directIgRes.status, response: directIgRes.json },
+      },
+      null,
+      2,
+    ),
   );
 
   throw new MetaApiError(
@@ -613,7 +613,7 @@ async function postInstagramMessage(
 
   console.info(
     '[metaApi] Meta messages API request:\n' +
-      JSON.stringify({ url, payload }, null, 2),
+    JSON.stringify({ url, payload }, null, 2),
   );
 
   const response = await fetch(url, {
@@ -634,7 +634,7 @@ async function postInstagramMessage(
     } catch {
       console.error(
         '[metaApi] Meta messages API non-JSON response:\n' +
-          JSON.stringify({ url, payload, status: response.status, body: text }, null, 2),
+        JSON.stringify({ url, payload, status: response.status, body: text }, null, 2),
       );
       if (!response.ok) {
         throw new MetaApiError(`Meta API HTTP ${response.status}: ${text}`, response.status);
@@ -646,7 +646,7 @@ async function postInstagramMessage(
   if (!response.ok) {
     console.error(
       '[metaApi] Meta messages API error response:\n' +
-        JSON.stringify({ url, payload, status: response.status, response: json }, null, 2),
+      JSON.stringify({ url, payload, status: response.status, response: json }, null, 2),
     );
     const errorObj = (json.error as Record<string, unknown> | undefined) ?? json;
     const message =
@@ -662,7 +662,7 @@ async function postInstagramMessage(
 
   console.info(
     '[metaApi] Meta messages API success response:\n' +
-      JSON.stringify({ url, status: response.status, response: json }, null, 2),
+    JSON.stringify({ url, status: response.status, response: json }, null, 2),
   );
 
   return json as MetaSendMessageResponse;
@@ -807,7 +807,7 @@ export async function sendPublicCommentReply(
 
   console.info(
     '[metaApi] Meta public comment reply request:\n' +
-      JSON.stringify({ url: `${safePath}?access_token=[REDACTED]`, payload }, null, 2),
+    JSON.stringify({ url: `${safePath}?access_token=[REDACTED]`, payload }, null, 2),
   );
 
   const response = await fetch(url, {
@@ -827,11 +827,11 @@ export async function sendPublicCommentReply(
     } catch {
       console.error(
         '[metaApi] Meta public comment reply non-JSON response:\n' +
-          JSON.stringify(
-            { url: safePath, payload, status: response.status, body: text },
-            null,
-            2,
-          ),
+        JSON.stringify(
+          { url: safePath, payload, status: response.status, body: text },
+          null,
+          2,
+        ),
       );
       if (!response.ok) {
         throw new MetaApiError(`Meta API HTTP ${response.status}: ${text}`, response.status);
@@ -843,11 +843,11 @@ export async function sendPublicCommentReply(
   if (!response.ok) {
     console.error(
       '[metaApi] Meta public comment reply error response:\n' +
-        JSON.stringify(
-          { url: safePath, payload, status: response.status, response: json },
-          null,
-          2,
-        ),
+      JSON.stringify(
+        { url: safePath, payload, status: response.status, response: json },
+        null,
+        2,
+      ),
     );
     const errorObj = (json.error as Record<string, unknown> | undefined) ?? json;
     const errMsg =
@@ -863,9 +863,8 @@ export async function sendPublicCommentReply(
 
   console.info(
     '[metaApi] Meta public comment reply success response:\n' +
-      JSON.stringify({ url: safePath, status: response.status, response: json }, null, 2),
+    JSON.stringify({ url: safePath, status: response.status, response: json }, null, 2),
   );
 
   return json as { id?: string };
 }
-
