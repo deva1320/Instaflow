@@ -1,11 +1,40 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+/**
+ * Resolves the public backend base URL with trailing slashes stripped.
+ * Uses process.env.BACKEND_URL first and never falls back to localhost in production.
+ */
+export function resolveBackendBaseUrl(): string {
+  const configured =
+    process.env.BACKEND_URL?.trim() ||
+    process.env.APP_BASE_URL?.trim() ||
+    process.env.RENDER_EXTERNAL_URL?.trim();
+
+  if (configured) {
+    const stripped = configured.replace(/\/+$/, '');
+    if (
+      process.env.NODE_ENV === 'production' &&
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(stripped)
+    ) {
+      return 'https://kreactive-konect-api.onrender.com';
+    }
+    return stripped;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return 'https://kreactive-konect-api.onrender.com';
+  }
+
+  return 'http://localhost:4000';
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
   HOST: z.string().default('0.0.0.0'),
-  APP_BASE_URL: z.string().url().default('http://localhost:4000'),
+  BACKEND_URL: z.string().url().optional(),
+  APP_BASE_URL: z.string().url().optional(),
   FRONTEND_URL: z.string().url().default('http://localhost:5173'),
   CORS_ORIGINS: z
     .string()
@@ -65,8 +94,12 @@ if (!parsed.success) {
   throw new Error('Environment validation failed. Check your .env file.');
 }
 
+const resolvedBackendUrl = resolveBackendBaseUrl();
+
 export const env = {
   ...parsed.data,
+  BACKEND_URL: resolvedBackendUrl,
+  APP_BASE_URL: resolvedBackendUrl,
   corsOriginList: Array.from(
     new Set([
       parsed.data.FRONTEND_URL,

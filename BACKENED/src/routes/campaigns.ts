@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
 import { authGuard } from '../middleware/authGuard.js';
+import { rewriteAssetUrl } from '../services/storage.js';
 
 const createCampaignSchema = z.object({
   instagramAccountId: z.string().min(1).optional(),
@@ -79,7 +80,12 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { updatedAt: 'desc' },
     });
 
-    return reply.send({ campaigns });
+    return reply.send({
+      campaigns: campaigns.map((c) => ({
+        ...c,
+        asset: c.asset ? { ...c.asset, url: rewriteAssetUrl(c.asset.url) } : c.asset,
+      })),
+    });
   });
 
   app.get('/:id', async (request, reply) => {
@@ -98,7 +104,14 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ error: 'NotFound', message: 'Campaign not found' });
     }
 
-    return reply.send({ campaign });
+    return reply.send({
+      campaign: {
+        ...campaign,
+        asset: campaign.asset
+          ? { ...campaign.asset, url: rewriteAssetUrl(campaign.asset.url) }
+          : campaign.asset,
+      },
+    });
   });
 
   app.post('/', async (request, reply) => {

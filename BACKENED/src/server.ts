@@ -53,6 +53,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     root: LOCAL_UPLOADS_DIR,
     prefix: '/uploads/',
     decorateReply: false,
+    setHeaders: (res, filePath) => {
+      if (/\.pdf$/i.test(filePath)) {
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', 'inline');
+      }
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    },
   });
 
   app.get('/health', async (_request, reply) => {

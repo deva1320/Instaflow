@@ -13,6 +13,7 @@ import {
   sendTextMessage,
   type MetaSendMessageResponse,
 } from '../services/metaApi.js';
+import { rewriteAssetUrl } from '../services/storage.js';
 import { decryptToken } from '../utils/crypto.js';
 
 /**
@@ -145,6 +146,7 @@ async function dispatchDmJob(job: Job<OutboundDmJobData>, token?: string): Promi
       );
     } else if (data.jobType === 'ASSET_DELIVERY') {
       if (data.asset) {
+        const resolvedAssetUrl = rewriteAssetUrl(data.asset.url);
         response = await sendButtonTemplateMessage(
           account.igUserId,
           accessToken,
@@ -154,7 +156,7 @@ async function dispatchDmJob(job: Job<OutboundDmJobData>, token?: string): Promi
             {
               type: 'web_url',
               title: assetButtonLabel(data.asset.type),
-              url: data.asset.url,
+              url: resolvedAssetUrl,
             },
           ],
         );

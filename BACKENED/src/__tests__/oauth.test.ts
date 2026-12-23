@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { env } from '../config/env.js';
 import {
   buildInstagramOAuthUrl,
   exchangeCodeForShortLivedToken,
@@ -20,9 +21,7 @@ describe('Meta Unified Login OAuth Flow', () => {
     expect(url.searchParams.get('config_id')).toBe('1153184350677690');
     expect(url.searchParams.get('display')).toBe('popup');
     expect(url.searchParams.get('override_default_response_type')).toBe('true');
-    expect(url.searchParams.get('redirect_uri')).toBe(
-      'https://kreactive-konect-api.onrender.com/api/instagram/callback',
-    );
+    expect(url.searchParams.get('redirect_uri')).toBe(env.META_REDIRECT_URI);
     expect(url.searchParams.get('response_type')).toBe('code');
     expect(url.searchParams.get('state')).toBe('csrf_state_123');
     expect(url.searchParams.get('prompt')).toBe('login');

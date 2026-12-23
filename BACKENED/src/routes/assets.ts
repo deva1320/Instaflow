@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
 import { authGuard } from '../middleware/authGuard.js';
-import { deleteStoredAsset, uploadAssetBuffer } from '../services/storage.js';
+import { deleteStoredAsset, rewriteAssetUrl, uploadAssetBuffer } from '../services/storage.js';
 
 const createLinkAssetSchema = z.object({
   title: z.string().trim().max(150).optional(),
@@ -42,7 +42,12 @@ export async function assetRoutes(app: FastifyInstance): Promise<void> {
       },
     });
 
-    return reply.send({ assets });
+    return reply.send({
+      assets: assets.map((asset) => ({
+        ...asset,
+        url: rewriteAssetUrl(asset.url),
+      })),
+    });
   });
 
   app.post('/upload', async (request, reply) => {

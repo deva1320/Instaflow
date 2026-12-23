@@ -8,9 +8,32 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { env } from '../config/env.js';
+import { env, resolveBackendBaseUrl } from '../config/env.js';
 
 export const LOCAL_UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+
+/**
+ * Rewrites any legacy localhost / 127.0.0.1 `/uploads/...` URL (or relative `/uploads/...` path)
+ * to use the active `BACKEND_URL` origin before returning via API or sending in DMs.
+ */
+export function rewriteAssetUrl(assetUrl: string): string {
+  const baseUrl = resolveBackendBaseUrl();
+  try {
+    const parsed = new URL(assetUrl);
+    if (
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+      parsed.pathname.startsWith('/uploads/')
+    ) {
+      return `${baseUrl}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+    return assetUrl;
+  } catch {
+    if (assetUrl.startsWith('/uploads/')) {
+      return `${baseUrl}${assetUrl}`;
+    }
+    return assetUrl;
+  }
+}
 
 export type StorageProviderType = 'S3' | 'LOCAL' | 'EXTERNAL_URL';
 
@@ -97,7 +120,8 @@ export async function uploadAssetBuffer(params: {
   const fullPath = path.join(workspaceDir, localFilename);
   await fs.writeFile(fullPath, params.buffer);
 
-  const publicUrl = `${env.APP_BASE_URL.replace(/\/+$/, '')}/uploads/${encodeURIComponent(
+  const baseUrl = resolveBackendBaseUrl();
+  const publicUrl = `${baseUrl}/uploads/${encodeURIComponent(
     params.workspaceId,
   )}/${encodeURIComponent(localFilename)}`;
 

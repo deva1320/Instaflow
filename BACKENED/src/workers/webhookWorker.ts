@@ -28,6 +28,7 @@ import {
   sendPublicCommentReply,
   sendTextMessage,
 } from '../services/metaApi.js';
+import { rewriteAssetUrl } from '../services/storage.js';
 import { decryptToken } from '../utils/crypto.js';
 
 type CampaignWithAsset = Campaign & { asset: Asset };
@@ -184,7 +185,7 @@ async function enqueueCampaignGateOrDelivery(params: {
         id: campaign.asset.id,
         title: campaign.asset.title,
         type: campaign.asset.type,
-        url: campaign.asset.url,
+        url: rewriteAssetUrl(campaign.asset.url),
       },
     });
     return;
@@ -347,7 +348,7 @@ export async function handleCommentChange(
                         : campaign.asset.type === 'IMAGE'
                           ? 'View image'
                           : 'Open link',
-                  url: campaign.asset.url,
+                  url: rewriteAssetUrl(campaign.asset.url),
                 },
               ],
             )
@@ -726,7 +727,7 @@ async function handlePostbackEvent(
         id: campaign.asset.id,
         title: campaign.asset.title,
         type: campaign.asset.type,
-        url: campaign.asset.url,
+        url: rewriteAssetUrl(campaign.asset.url),
       },
     });
     return;
